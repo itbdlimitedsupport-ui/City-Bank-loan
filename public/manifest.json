@@ -1,0 +1,17 @@
+{
+  "name": "City Bank Loan",
+  "short_name": "City Loan",
+  "description": "ঋণের আবেদন, জামানত যাচাই, কিস্তি ও লেনদেন—সব সেবা এক জায়গায়।",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F5F7",
+  "theme_color": "#D90452",
+  "icons": [
+    {
+      "src": "/assets/aistudio/logo_98e3b626.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

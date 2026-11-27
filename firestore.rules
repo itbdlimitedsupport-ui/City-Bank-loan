@@ -1,0 +1,327 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'itbdlimitedsupport@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidPhone(phone) {
+      return phone is string && phone.size() == 11 && phone.matches('^01[3-9][0-9]{8}$');
+    }
+
+    function isValidNid(nid) {
+      return nid is string && nid.size() >= 10 && nid.size() <= 17 && nid.matches('^([0-9]{10}|[0-9]{13}|[0-9]{17})$');
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'memberId', 'fullName', 'email', 'phone', 'nidNumber',
+        'address', 'occupation', 'kycStatus', 'balance', 'favorites',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'memberId', 'fullName', 'email', 'phone', 'nidNumber',
+        'address', 'occupation', 'kycStatus', 'balance', 'favorites',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.memberId is string && data.memberId.size() >= 5 && data.memberId.size() <= 20 && data.memberId.matches('^#[0-9]{4,8}$') &&
+      data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+      isValidPhone(data.phone) &&
+      isValidNid(data.nidNumber) &&
+      data.address is string && data.address.size() >= 2 && data.address.size() <= 250 &&
+      data.occupation is string && data.occupation.size() >= 2 && data.occupation.size() <= 100 &&
+      data.kycStatus in ['verified', 'pending', 'unverified'] &&
+      data.balance is number && data.balance >= 0 && data.balance <= 100000000 &&
+      data.favorites is list && data.favorites.size() <= 3 &&
+      (data.favorites.size() == 0 || (data.favorites[0] is string && data.favorites.hasOnly(['apply', 'cashout', 'loans']))) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidLoan(data) {
+      return data.keys().hasAll([
+        'id', 'trackingId', 'userId', 'applicantName', 'applicantMemberId', 'applicantPhone',
+        'amount', 'tenureMonths', 'purpose', 'annualInterestRate', 'applicationFee',
+        'feePaymentMethod', 'feeSenderPhone', 'feeTrxId', 'feeVerified',
+        'monthlyInstallment', 'totalPayable', 'netDisbursement', 'status',
+        'nidFrontName', 'nidBackName', 'selfieName',
+        'nomineeName', 'nomineeRelation', 'nomineePhone', 'documentsVerified',
+        'installments', 'paidInstallmentsCount', 'remainingBalance', 'reviewerNote',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'trackingId', 'userId', 'applicantName', 'applicantMemberId', 'applicantPhone',
+        'amount', 'tenureMonths', 'purpose', 'annualInterestRate', 'applicationFee',
+        'feePaymentMethod', 'feeSenderPhone', 'feeTrxId', 'feeVerified',
+        'monthlyInstallment', 'totalPayable', 'netDisbursement', 'status',
+        'nidFrontName', 'nidBackName', 'selfieName',
+        'nomineeName', 'nomineeRelation', 'nomineePhone', 'documentsVerified',
+        'installments', 'paidInstallmentsCount', 'remainingBalance', 'reviewerNote',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.trackingId is string && data.trackingId.size() >= 10 && data.trackingId.size() <= 30 && data.trackingId.matches('^LN-[0-9]{4}-[0-9]{4,8}$') &&
+      isValidId(data.userId) &&
+      data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 100 &&
+      data.applicantMemberId is string && data.applicantMemberId.size() >= 5 && data.applicantMemberId.size() <= 20 &&
+      isValidPhone(data.applicantPhone) &&
+      data.amount is number && data.amount >= 1000 && data.amount <= 5000000 &&
+      data.tenureMonths is number && data.tenureMonths >= 1 && data.tenureMonths <= 36 &&
+      data.purpose is string && data.purpose.size() >= 2 && data.purpose.size() <= 100 &&
+      data.annualInterestRate is number && data.annualInterestRate >= 0 && data.annualInterestRate <= 60 &&
+      data.applicationFee is number && data.applicationFee >= 0 && data.applicationFee <= 50000 &&
+      data.feePaymentMethod in ['bkash', 'nagad'] &&
+      isValidPhone(data.feeSenderPhone) &&
+      data.feeTrxId is string && data.feeTrxId.size() >= 4 && data.feeTrxId.size() <= 40 &&
+      data.feeVerified is bool &&
+      data.monthlyInstallment is number && data.monthlyInstallment > 0 &&
+      data.totalPayable is number && data.totalPayable >= data.amount &&
+      data.netDisbursement is number && data.netDisbursement > 0 &&
+      data.status in ['pending', 'approved', 'disbursed', 'rejected', 'paid'] &&
+      data.nidFrontName is string && data.nidFrontName.size() >= 1 && data.nidFrontName.size() <= 150 &&
+      data.nidBackName is string && data.nidBackName.size() >= 1 && data.nidBackName.size() <= 150 &&
+      data.selfieName is string && data.selfieName.size() >= 1 && data.selfieName.size() <= 150 &&
+      data.nomineeName is string && data.nomineeName.size() >= 2 && data.nomineeName.size() <= 100 &&
+      data.nomineeRelation is string && data.nomineeRelation.size() >= 2 && data.nomineeRelation.size() <= 60 &&
+      isValidPhone(data.nomineePhone) &&
+      data.documentsVerified is bool &&
+      data.installments is list && data.installments.size() >= 1 && data.installments.size() <= 36 &&
+      data.installments[0] is map &&
+      data.paidInstallmentsCount is number && data.paidInstallmentsCount >= 0 && data.paidInstallmentsCount <= data.tenureMonths &&
+      data.remainingBalance is number && data.remainingBalance >= 0 &&
+      data.reviewerNote is string && data.reviewerNote.size() <= 300 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+        'id', 'referenceId', 'userId', 'userName', 'userPhone', 'type',
+        'titleBn', 'subtitleBn', 'amount', 'status', 'method',
+        'receiverAccount', 'bankName', 'relatedLoanId', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'referenceId', 'userId', 'userName', 'userPhone', 'type',
+        'titleBn', 'subtitleBn', 'amount', 'status', 'method',
+        'receiverAccount', 'bankName', 'relatedLoanId', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.referenceId is string && data.referenceId.size() >= 3 && data.referenceId.size() <= 40 &&
+      isValidId(data.userId) &&
+      data.userName is string && data.userName.size() >= 2 && data.userName.size() <= 100 &&
+      data.userPhone is string && data.userPhone.size() >= 5 && data.userPhone.size() <= 15 &&
+      data.type in ['disbursement', 'installment', 'cashout', 'fee'] &&
+      data.titleBn is string && data.titleBn.size() >= 2 && data.titleBn.size() <= 150 &&
+      data.subtitleBn is string && data.subtitleBn.size() <= 200 &&
+      data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+      data.status in ['success', 'pending', 'cancelled'] &&
+      data.method in ['bkash', 'nagad', 'bank', 'wallet', 'system'] &&
+      data.receiverAccount is string && data.receiverAccount.size() <= 80 &&
+      data.bankName is string && data.bankName.size() <= 100 &&
+      data.relatedLoanId is string && data.relatedLoanId.size() <= 128 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'annualInterestRate', 'minLoanAmount', 'maxLoanAmount',
+        'minApplicationFee', 'maxApplicationFee', 'allowedTenures',
+        'bkashFeeNumber', 'nagadFeeNumber', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'annualInterestRate', 'minLoanAmount', 'maxLoanAmount',
+        'minApplicationFee', 'maxApplicationFee', 'allowedTenures',
+        'bkashFeeNumber', 'nagadFeeNumber', 'updatedAt'
+      ]) &&
+      data.annualInterestRate is number && data.annualInterestRate >= 0 && data.annualInterestRate <= 60 &&
+      data.minLoanAmount is number && data.minLoanAmount >= 1000 && data.minLoanAmount <= data.maxLoanAmount &&
+      data.maxLoanAmount is number && data.maxLoanAmount <= 5000000 &&
+      data.minApplicationFee is number && data.minApplicationFee >= 0 && data.minApplicationFee <= data.maxApplicationFee &&
+      data.maxApplicationFee is number && data.maxApplicationFee <= 50000 &&
+      data.allowedTenures is list && data.allowedTenures.size() >= 1 && data.allowedTenures.size() <= 8 &&
+      data.allowedTenures[0] is number &&
+      data.bkashFeeNumber is string && data.bkashFeeNumber.size() >= 11 && data.bkashFeeNumber.size() <= 20 &&
+      data.nagadFeeNumber is string && data.nagadFeeNumber.size() >= 11 && data.nagadFeeNumber.size() <= 20 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrapAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().balance == 0 &&
+        incoming().kycStatus == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().memberId == existing().memberId &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'nidNumber', 'address', 'occupation', 'favorites', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt']) &&
+            incoming().balance >= 0 &&
+            incoming().balance < existing().balance
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /loans/{loanId} {
+      allow get: if isVerifiedUser() && isValidId(loanId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(loanId) &&
+        isValidLoan(incoming()) &&
+        incoming().id == loanId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().feeVerified == false &&
+        incoming().documentsVerified == false &&
+        incoming().paidInstallmentsCount == 0 &&
+        incoming().reviewerNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(loanId) &&
+        isValidLoan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().trackingId == existing().trackingId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'disbursed' &&
+            incoming().status in ['disbursed', 'paid'] &&
+            incoming().paidInstallmentsCount == existing().paidInstallmentsCount + 1 &&
+            incoming().remainingBalance <= existing().remainingBalance &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['installments', 'paidInstallmentsCount', 'remainingBalance', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /transactions/{txId} {
+      allow get: if isVerifiedUser() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isBootstrapAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(txId) &&
+        isValidTransaction(incoming()) &&
+        incoming().id == txId &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().userId == request.auth.uid &&
+            (
+              (incoming().type == 'cashout' && incoming().status == 'pending') ||
+              (incoming().type == 'fee' && incoming().status == 'pending') ||
+              (incoming().type == 'installment' && incoming().status == 'success')
+            ) &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(txId) &&
+        isValidTransaction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isVerifiedUser() && isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isVerifiedUser() &&
+        isValidId(settingId) &&
+        isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isBootstrapAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create, update: if isBootstrapAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminMember(incoming()) &&
+        incoming().uid == adminUid &&
+        incoming().createdAt == request.time;
+      allow delete: if isBootstrapAdmin() && isValidId(adminUid);
+    }
+  }
+}
